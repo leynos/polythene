@@ -651,7 +651,8 @@ path rather than to the empty string. Beyond the tool-check:
   later, the first release with both `--check` and `--git`; CI installs 0.6.1
   and pins it at the install step.
 - `nixie` validates Mermaid blocks. CI installs `nixie-cli` and `merman-cli`
-  explicitly.
+  with the shared `install-nixie` action, which uses prebuilt, verified Merman
+  release assets and a version-scoped cache.
 - `spelling` runs `typos-config-builder` through `uv tool run --python 3.14`
   at the pinned version `v0.1.3`, so it needs `uv` and network access to fetch
   that interpreter and the tool. It regenerates `typos.toml` and checks it, so
