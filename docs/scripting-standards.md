@@ -50,7 +50,7 @@ as a default.
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cuprum==0.2.0b2"]
+# dependencies = ["cuprum==0.2.0b3"]
 # ///
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ Employ Cyclopts when a script requires parameters, particularly under CI with
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b2"]
+# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b3"]
 # ///
 
 from __future__ import annotations
@@ -468,7 +468,7 @@ except FileNotFoundError:
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b2"]
+# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b3"]
 # ///
 
 from __future__ import annotations
