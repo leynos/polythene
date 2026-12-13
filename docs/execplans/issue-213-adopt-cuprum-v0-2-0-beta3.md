@@ -168,3 +168,49 @@ Success means:
   handler branches on `invocation.args`, not with several mocks.
 - First-run CmdMox hangs were all one bug in the prototype: `Invocation` has
   `args`, not `argv`. Once corrected it settles in about a second.
+
+## Measurements (beta2 → beta3)
+
+Both checkouts run the same Python 3.15.2 free-threading interpreter with no
+Cuprum Rust wheel, so the pipeline uses the pure-Python pump in both. The beta2
+baseline is a detached worktree at `8766639`. The host is busy (94 GB of 125 GB
+RAM in use, shared Cargo/compiler pool), so treat wall times as indicative
+rather than precise.
+
+| Workload                                            | beta2   | beta3   | Note                           |
+| --------------------------------------------------- | ------- | ------- | ------------------------------ |
+| `import cuprum` (min of 20)                         | 163 ms  | 211 ms  | 159 → 221 modules imported     |
+| `polythene --help` (cold)                           | ~228 ms | ~318 ms | dominated by import            |
+| `polythene pull` python:3.12-slim (median of 5)     | 3.96 s  | 3.89 s  | 146 MB rootfs                  |
+| `polythene exec … true` (median of 15)              | 0.552 s | 0.668 s | bwrap probe + run              |
+| single captured command (min of 50, in process)     | 17.3 ms | 15.1 ms | includes fork/exec             |
+| 8 MiB, 3-stage pipeline (min of 10)                 | 0.195 s | 0.164 s | Python pump                    |
+| 8 MiB, 3-stage pipeline (min of 3, Rust pump, 3.13) | 0.169 s | 0.257 s | high variance; see below       |
+| parent peak RSS, single command                     | 35.3 MB | 39.0 MB | +3.7 MB, from import           |
+| parent peak RSS, 64 MiB pipeline                    | 37.8 MB | 41.2 MB | archive not buffered in either |
+| full test suite                                     | 36.7 s  | 40.8 s  | 315 → 322 tests                |
+
+Interpretation, carried into the postmortem:
+
+- The **import-time cost** (≈ 45 ms, ≈ 60 extra modules) is the only consistent
+  regression. It reaches the CLI because `pull` and `exec` import Cuprum
+  eagerly; the fixed cost is invisible against a multi-second pull.
+- The Rust-pump pipeline ratio was noisy across repetitions (0.65× to 1.52×
+  beta2→beta3); the medians above are not a demonstrated regression, and the
+  host was under heavy load. The pure-Python pump, which is what this host and
+  its tests use, was consistently equal or faster.
+- Memory is flat: a 64 MiB archive streams without buffering in both versions,
+  and the +3.7 MB is the larger imported module set.
+- `exec` was ~20% slower in this sample, but the two checkouts' bwrap probes
+  are identical code and the difference tracks the import cost plus host noise;
+  it was not reproduced as a code-level change.
+
+## Remaining work
+
+1. Postmortem `docs/postmortems/cuprum-v0-2-0-beta3-adoption.md` with the
+   evidence above and the upstream findings (producer release is
+   Python-pump-only; import-time module growth).
+2. Update ADR 003 (beta3, `CapturedResult`, exit-status guard, catalogues),
+   the developers' guide, and `docs/scripting-standards.md`; add a
+   `docs/contents.md` index.
+3. Raise the upstream issues and link them from the postmortem and PR.
