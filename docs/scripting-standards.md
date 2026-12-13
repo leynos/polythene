@@ -261,6 +261,21 @@ captures as well; naming it makes the read of `stdout`/`stderr` explicit.
 `run_sync` takes its options as keyword arguments only —
 `run_sync(RunOutputOptions(...))` is a `TypeError`.
 
+A captured single command returns `CapturedResult`, whose `stdout` and `stderr`
+are always strings, so a read like `result.stdout.strip()` above needs no
+`or ""`. When the options are passed as a value the type checker only sees
+`CommandResult`, or when capture might be off, narrow first:
+
+```python
+result = command.run_sync(output=RunOutputOptions(capture=True))
+captured = result.require_captured()  # ValueError names a stream that is absent
+print(captured.stdout, captured.stderr)
+```
+
+`require_captured()` keeps an empty captured stream distinct from one that was
+never captured; coalescing with `or ""` would turn a forgotten capture into an
+apparently empty diagnostic.
+
 ### Working directory and environment management
 
 Cuprum has no ambient working-directory stack. The directory and the
