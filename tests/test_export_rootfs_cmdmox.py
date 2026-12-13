@@ -135,6 +135,10 @@ def test_export_rootfs_reports_a_storage_failure_from_the_probe(
         return ("", "cannot read storage\n", 125)
 
     cmd_mox.spy("podman").runs(handler)
+    # `export_rootfs` resolves both commands before probing, so a host without
+    # `tar` would fail with 127 from `get_command` before the probe runs. The
+    # spy keeps resolution succeeding; the export must never reach it.
+    tar = cmd_mox.spy("tar").runs(_tar_handler)
 
     with pytest.raises(SystemExit) as excinfo:
         isolation.export_rootfs(IMAGE, tmp_path / "rootfs")
@@ -142,3 +146,4 @@ def test_export_rootfs_reports_a_storage_failure_from_the_probe(
     assert excinfo.value.code == 125
     assert "cannot read storage" in capsys.readouterr().err
     assert not (tmp_path / "rootfs").exists()
+    assert tar.call_count == 0, "the probe failure should stop before export"

@@ -414,7 +414,7 @@ bounded by the Rust pump only when the caller supplies `--timeout`, and with no
 pipe. The tests pin both behaviours with `CUPRUM_STREAM_BACKEND`: the
 Python-pump release is a positive assertion, and the Rust-pump limitation is
 recorded explicitly so a Cuprum change that closes the gap is noticed. See
-[the postmortem](../postmortems/cuprum-v0-2-0-beta3-adoption.md) for the
+[the postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md) for the
 measurements and the upstream finding.
 
 ### `PolytheneSession`
