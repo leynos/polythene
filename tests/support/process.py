@@ -132,9 +132,15 @@ def run_child(
 
 
 def to_cli_result(outcome: CommandResult) -> CliResult:
-    """Project a captured command result onto the CLI result shape."""
+    """Project a captured command result onto the CLI result shape.
+
+    The run captures both streams, so ``require_captured()`` narrows to the
+    type whose streams are always text; a regression that stopped capturing
+    raises ``ValueError`` here rather than reading as an empty stream.
+    """
+    captured = outcome.require_captured()
     return CliResult(
-        exit_code=outcome.exit_code,
-        stdout=outcome.stdout or "",
-        stderr=outcome.stderr or "",
+        exit_code=captured.exit_code,
+        stdout=captured.stdout,
+        stderr=captured.stderr,
     )

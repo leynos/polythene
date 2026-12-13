@@ -18,6 +18,11 @@ import polythene.isolation as isolation
 from tests.support.cli import CliResult
 from tests.support.process import run_command, to_cli_result
 
+# The command-double plugin provides the ``cmd_mox`` fixture used by the
+# execution tests. It is registered explicitly rather than by entry point so
+# installing the package does not change any suite that has not asked for it.
+pytest_plugins = ("cmd_mox.pytest_plugin",)
+
 __all__ = [
     "CliResult",
     "run_cli",

@@ -50,6 +50,11 @@ dev = [
     "pytest-timeout",
     "pyyaml>=6.0.3",
     "packaging>=25.0,<27",
+    # Command doubles for tests that drive a real process boundary without a
+    # container runtime. Real-process evidence still comes from
+    # `tests/support/process.py`; CmdMox stands in for tools a test cannot (or
+    # should not) start, such as a container engine.
+    "cmd-mox>=0.2.0,<0.3",
 ]
 
 [tool.setuptools.packages.find]

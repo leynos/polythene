@@ -54,21 +54,19 @@ __all__ = [
 
 #: Every executable Polythene starts. Cuprum refuses a name missing from a
 #: catalogue when the command is *built*, so a typo in a backend's binary
-#: fails before any probe spawns.
-POLYTHENE_CATALOGUE = ProgramCatalogue(
-    projects=(
-        ProjectSettings(
-            name="polythene",
-            programs=(
-                Program("podman"),
-                Program("tar"),
-                Program("bwrap"),
-                Program("proot"),
-                Program("chroot"),
-            ),
-            documentation_locations=("docs/developers-guide.md",),
-            noise_rules=(),
+#: fails before any probe spawns. ``from_project`` is beta3's one-value form of
+#: ``ProgramCatalogue(projects=(settings,))`` for a single project.
+POLYTHENE_CATALOGUE = ProgramCatalogue.from_project(
+    ProjectSettings(
+        name="polythene",
+        programs=(
+            Program("podman"),
+            Program("tar"),
+            Program("bwrap"),
+            Program("proot"),
+            Program("chroot"),
         ),
+        documentation_locations=("docs/developers-guide.md",),
     )
 )
 
@@ -347,6 +345,9 @@ def failure_detail(outcome: CommandOutcome) -> str:
             return f"exit status {_normalize_retcode(outcome.final.exit_code)}"
         stage = f"stage {outcome.failure_index} (exit status {failed.exit_code})"
         return f"{stage}: {failed.stderr.strip()}" if failed.stderr else stage
+    # The diagnostic is read only when the run captured a stream. A foreground
+    # run has none, and ``require_captured()`` would rightly raise for it; the
+    # contract here is "describe what there is", so the stream stays optional.
     detail = (outcome.stderr or "").strip()
     return (
         f"exit status {_normalize_retcode(outcome.exit_code)}: {detail}"
