@@ -415,12 +415,12 @@ _PRODUCER_RELEASE_PROBE = textwrap.dedent(
 def test_pipeline_releases_an_unbounded_producer_on_the_python_pump() -> None:
     """beta3 closes the upstream pipe, so a producer still writing is freed.
 
-    The producer sleeps past the documented 0.25 s post-close window (`capture
-    EOF grace` in the users' guide) and then writes without limit, exiting 42
-    on the ``BrokenPipeError`` the closed pipe raises. beta2 left such a
-    producer blocked and the pipeline ran to its timeout; beta3 settles in
-    well under a second. The consumer exits successfully, so stage 0 can only
-    be the producer.
+    The producer waits 0.05 s, then writes without limit, so it outlasts the
+    documented 0.25 s post-close drain window (`capture EOF grace` in the
+    users' guide) and exits 42 on the ``BrokenPipeError`` the closed pipe
+    raises. beta2 left such a producer blocked and the pipeline ran to its
+    timeout; beta3 settles in well under a second. The consumer exits
+    successfully, so stage 0 can only be the producer.
 
     The backend is resolved once per process and cached. The probe therefore
     runs in a fresh interpreter with ``CUPRUM_STREAM_BACKEND=python``, the
@@ -444,10 +444,11 @@ def test_the_rust_pump_does_not_release_the_producer() -> None:
     The producer release is a property of the pure-Python pump. A successful
     native hand-off has no bounded post-close window to expire, so a producer
     that never stops writing keeps the hop busy until the pipeline's own
-    ``timeout=``. ``export_rootfs`` always passes one, so the export is bounded
-    rather than hung; this test records the limitation instead of assuming the
-    release covers both backends. The probe maps the pipeline's timeout to
-    status 55.
+    ``timeout=``. ``export_rootfs`` forwards a timeout but ``polythene pull``
+    defaults it to ``None``, so an export is bounded this way only when the
+    caller passes ``--timeout``; without one the Rust pump can hang. This test
+    records the limitation instead of assuming the release covers both
+    backends, and the probe maps the pipeline's timeout to status 55.
     """
     outcome = run_command(
         [sys.executable, "-c", _PRODUCER_RELEASE_PROBE],

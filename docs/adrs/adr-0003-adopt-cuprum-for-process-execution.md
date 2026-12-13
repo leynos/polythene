@@ -169,9 +169,11 @@ beta changed for Polythene and what it exposed:
 - **The pipeline producer release is a pure-Python-pump property.** When a
   later stage exits early, beta3 closes the upstream pipe only under the
   pure-Python pump; a successful Rust hand-off keeps the producer running until
-  the pipeline's own `timeout=`. `export_rootfs` is bounded only because it
-  always passes the caller's timeout. This is the adoption's headline finding
-  and is recorded in the postmortem and in the test that pins it.
+  the pipeline's own `timeout=`. `export_rootfs` forwards whatever timeout it
+  is given, but `polythene pull` defaults it to `None`, so an export is bounded
+  this way only when the caller supplies `--timeout`; without one, an export
+  can wait indefinitely on the Rust pump. This is the adoption's headline
+  finding and is recorded in the postmortem and in the test that pins it.
 
 The pinned-beta risk above is unchanged: the exact pin and its contract test
 still contain a prerelease change to one reviewed edit. The beta3 evaluation,

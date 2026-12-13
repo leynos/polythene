@@ -11,8 +11,8 @@ beta3 upgrade went and what a real application ran into.
 - Upstream release:
   [v0.2.0-beta3](https://github.com/leynos/cuprum/releases/tag/v0.2.0-beta3),
   commit `2d1b6e25303c8357caf5e7d1d271c7e9641fbcc1`.
-- Vendored guides: [users' guide](cuprum-users-guide.md),
-  [migration guide](cuprum-v0-2-0-migration-guide.md).
+- Vendored guides: [users' guide](../cuprum-users-guide.md),
+  [migration guide](../cuprum-v0-2-0-migration-guide.md).
 
 ## Scope and method
 
@@ -21,10 +21,10 @@ filesystems and runs commands inside them. Every external process — the
 `podman` and `tar` calls of a pull, and the `bwrap`/`proot`/`chroot` probes and
 final exec of a run — goes through one module, `polythene/cmd_utils.py`, so the
 adoption surface is small and fully known. The migration guide's
-[Table 2](cuprum-v0-2-0-migration-guide.md#upgrading-from-020-beta2) was worked
-through first, row by row, then each execution site was classified. The upgrade
-itself needed no behavioural change to make the suite pass; the work was in
-taking up the new capabilities and removing private-API dependencies.
+[Table 2](../cuprum-v0-2-0-migration-guide.md#upgrading-from-020-beta2) was
+worked through first, row by row, then each execution site was classified. The
+upgrade itself needed no behavioural change to make the suite pass; the work
+was in taking up the new capabilities and removing private-API dependencies.
 
 The two backends matter for every measurement below. Cuprum ships an optional
 Rust extension for pipeline pumping and falls back to a pure-Python pump. The
@@ -43,9 +43,9 @@ The vendored guides were sufficient to complete the upgrade.
 - **The most useful examples** were the ones that *ran*: the guide states that
   every Python example is executed by Cuprum's own test suite, and that was
   visible in the examples' precision. The `CapturedResult` material
-  ([Captured results and type checkers](cuprum-users-guide.md#captured-results-and-type-checkers))
+  ([Captured results and type checkers](../cuprum-users-guide.md#captured-results-and-type-checkers))
   and the
-  [pipeline early-close](cuprum-users-guide.md#when-a-stage-stops-reading-early)
+  [pipeline early-close](../cuprum-users-guide.md#when-a-stage-stops-reading-early)
   section were the two that changed decisions.
 - **The upstream source was consulted twice**, both times for behaviour the
   prose stated but whose boundary was easy to misread: the exact type returned
@@ -55,7 +55,7 @@ The vendored guides were sufficient to complete the upgrade.
   the pure-Python pump" note). In each case the guide was correct; reading the
   source confirmed rather than corrected it.
 - **One ambiguity cost real time.** The users' guide's
-  [Choosing a stream backend](cuprum-users-guide.md#choosing-a-stream-backend)
+  [Choosing a stream backend](../cuprum-users-guide.md#choosing-a-stream-backend)
   says the backend is "resolved once and cached". It does not say plainly that
   a test process therefore cannot switch it after `import cuprum`, nor that
   `cuprum._testing.set_rust_availability_for_testing` exists but is private.
@@ -145,9 +145,12 @@ compose naturally: `run_cmd` is the single adapter and the seams are unchanged.
 One requirement **could not** be expressed portably: the pipeline producer
 release is pump-specific (see below), so "a producer is released when its
 consumer exits" is a pure-Python-pump property that the Rust pump does not
-provide. Polythene is safe only because it always passes a timeout. This is an
+provide. Polythene avoids a hang only when the caller supplies `--timeout`:
+`export_rootfs` forwards the value, but `polythene pull` defaults it to `None`,
+so an unpinned export on the Rust pump can wait indefinitely. This is an
 upstream blocker for any application that relies on early-close completion
-without a deadline.
+without a deadline, and it is a real gap in Polythene too, not merely a
+theoretical one.
 
 Proposed extensions are **not** warranted for Polythene specifically — the
 library already covers the surface. The one thing that would help generic
@@ -236,7 +239,7 @@ issues below were raised from this adoption.
   release (status 42 in ~0.3 s);
   `test_the_rust_pump_does_not_release_the_producer` asserts the timeout
   (status 55) under the Rust pump on 3.13. The users' guide's
-  [When a stage stops reading early](cuprum-users-guide.md#when-a-stage-stops-reading-early)
+  [When a stage stops reading early](../cuprum-users-guide.md#when-a-stage-stops-reading-early)
   says the same.
 - **Boundary:** the native Rust pump transfer loop
   (`cuprum/_pipeline_streams.py`, `_pipeline_stream_native_drain.py`) has no
@@ -245,9 +248,10 @@ issues below were raised from this adoption.
   limit after the second exits; run it twice, once per backend, with no
   `timeout`. The Python pump settles; the Rust pump does not.
 - **Impact:** an application that relies on early-close completion without a
-  deadline hangs on the Rust pump. Polythene is safe because it always passes a
-  timeout, but that is a property of the caller, not the library. Priority:
-  **high**, as a correctness gap rather than a feature.
+  deadline hangs on the Rust pump. Polythene avoids that only when the caller
+  supplies `--timeout`; `polythene pull` passes `None` by default, so an
+  unpinned export can wait indefinitely under Rust. Priority: **high**, as a
+  correctness gap rather than a feature.
 - **Direction:** give the native hop the same bounded close-then-release the
   Python pump has, or document the divergence at the top of the pipeline
   section and in `Pipeline.run`. A uniform guarantee is preferable; a
@@ -281,7 +285,7 @@ issues below were raised from this adoption.
 - **Evidence:** this repository's tests had to spawn a child with
   `CUPRUM_STREAM_BACKEND` set to exercise the Python pump deterministically.
 - **Boundary:**
-  [Choosing a stream backend](cuprum-users-guide.md#choosing-a-stream-backend).
+  [Choosing a stream backend](../cuprum-users-guide.md#choosing-a-stream-backend).
 - **Impact:** a downstream author writing backend-specific tests will reach for
   `monkeypatch` on private state or, worse, assume one backend. Priority:
   **low**, a documentation gap.
@@ -299,7 +303,7 @@ issues below were raised from this adoption.
 - **Evidence:** Polythene's recording doubles and CmdMox shims must return the
   type the real path returns; an equality assertion across the two types fails.
 - **Boundary:**
-  [Captured results and type checkers](cuprum-users-guide.md#captured-results-and-type-checkers)
+  [Captured results and type checkers](../cuprum-users-guide.md#captured-results-and-type-checkers)
   and ADR-026.
 - **Impact:** low but sharp; it surfaces as a confusing test failure. Priority:
   **low**, documentation.

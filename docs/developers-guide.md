@@ -407,11 +407,13 @@ producer that keeps writing receives a broken pipe and the pipeline settles.
 
 The release is a **pure-Python-pump** property. A successful native Rust
 hand-off has no bounded window to expire, so under the Rust backend the
-pipeline instead ends at its own `timeout=`. `export_rootfs` always passes the
-caller's timeout, so the export is bounded either way rather than hung. The
-tests pin both behaviours with `CUPRUM_STREAM_BACKEND`: the Python-pump release
-is a positive assertion, and the Rust-pump limitation is recorded explicitly so
-a Cuprum change that closes the gap is noticed. See
+pipeline instead ends at its own `timeout=`. `export_rootfs` forwards whatever
+timeout it is given, but `polythene pull` defaults it to `None`: an export is
+bounded by the Rust pump only when the caller supplies `--timeout`, and with no
+`--timeout` it can wait indefinitely on a producer that ignores the closed
+pipe. The tests pin both behaviours with `CUPRUM_STREAM_BACKEND`: the
+Python-pump release is a positive assertion, and the Rust-pump limitation is
+recorded explicitly so a Cuprum change that closes the gap is noticed. See
 [the postmortem](../postmortems/cuprum-v0-2-0-beta3-adoption.md) for the
 measurements and the upstream finding.
 
@@ -571,11 +573,12 @@ specially, and `from conftest import ...` can otherwise create a second,
 structurally identical copy of a type under some import-mode combinations — the
 problem mutmut's sandbox exposed.
 
-The suite uses no mocking framework: there is no `cmd-mox` and no
-`pytest-mock`, and neither is a declared dependency. Doubles are handwritten
-classes, a local stub, or `monkeypatch`. `pytest-timeout` is a development
-dependency, and `[tool.pytest.ini_options]` sets `timeout = 30`, so every test
-is killed after thirty seconds.
+The suite uses `cmd-mox` (see [CmdMox](#cmdmox)) and no other mocking
+framework: there is no `pytest-mock`, and it is not a declared dependency.
+Elsewhere, doubles are handwritten classes, a local stub, or `monkeypatch`.
+`cmd-mox` and `pytest-timeout` are development dependencies, and
+`[tool.pytest.ini_options]` sets `timeout = 30`, so every test is killed after
+thirty seconds.
 
 ### CLI contract tests
 

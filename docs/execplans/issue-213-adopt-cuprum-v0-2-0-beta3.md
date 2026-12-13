@@ -148,9 +148,10 @@ Success means:
   released once its consumer exits; the pipeline runs until its own `timeout=`.
   The users' guide says so ("a successful native Rust hand-off … has no bounded
   post-close window to expire"), but it is easy to assume the release applies
-  everywhere. `export_rootfs` is safe only because it always passes the
-  caller's timeout; a pipeline without one could hang on the Rust pump. This is
-  the headline upstream finding.
+  everywhere. `export_rootfs` forwards a timeout, but `polythene pull` defaults
+  it to `None`, so an export is protected only when the caller supplies
+  `--timeout`; without one it can hang on the Rust pump. This is the headline
+  upstream finding.
 - `CapturedResult` is what a captured single command returns; `.stdout` and
   `.stderr` are always `str`, so `result.stderr or ""` is now a smell. Use
   `require_captured()` where the stream must have been captured, and read the
