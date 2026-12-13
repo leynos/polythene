@@ -220,10 +220,17 @@ Interpretation, carried into the postmortem:
    [cuprum-v0-2-0-beta3-adoption.md](../postmortems/cuprum-v0-2-0-beta3-adoption.md).
 2. ADR 003 amended; developers' guide, scripting standards and `AGENTS.md`
    updated; `docs/contents.md` added.
-3. Upstream issues raised from the postmortem and linked:
+3. Raw measurements published:
+   [cuprum-v0-2-0-beta3-measurements.md](cuprum-v0-2-0-beta3-measurements.md).
+4. Upstream issues raised from the postmortem and linked:
    [#822](https://github.com/leynos/cuprum/issues/822) (producer release is
    Rust-pump-specific), [#823](https://github.com/leynos/cuprum/issues/823)
-   (import-time cost), [#824](https://github.com/leynos/cuprum/issues/824)
-   (backend pinning in tests, `CapturedResult` equality).
+   (import-time module growth),
+   [#824](https://github.com/leynos/cuprum/issues/824) (backend pinning in
+   tests, `CapturedResult` equality, and a `stdout=None` migration-table
+   correction).
+5. Three CodeRabbit passes run and their findings addressed; the vendored-guide
+   row is reported upstream rather than hand-edited.
 
-Remaining before merge: finish the PR review cycle and merge.
+Remaining before merge: the CodeRabbit rate limit clears, one more review pass,
+then merge.
