@@ -49,3 +49,6 @@ them; re-vendor from the tag to refresh them.
 
 - [Adopt Cuprum v0.2.0-beta3](execplans/issue-213-adopt-cuprum-v0-2-0-beta3.md)
   - the working plan and running log for issue #213.
+- [Raw measurements: Cuprum beta2 to beta3](execplans/cuprum-v0-2-0-beta3-measurements.md)
+  - the per-run numbers, exact commands and host settings behind the
+  postmortem's performance section.

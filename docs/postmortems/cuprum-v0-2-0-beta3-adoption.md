@@ -72,52 +72,58 @@ Methodology: the beta2 baseline is a detached worktree of this repository at
 `main`'s `8766639`; the beta3 checkout is this branch. Both were installed with
 `uv sync --group dev` and run on the same host (6-core-class allocation, 125 GB
 RAM, 94 GB in use at the time, shared compiler-admission pool). Unless noted,
-both use the pure-Python pump on 3.15 free-threading. Times are the minimum or
-median of the stated repetitions; the host was busy, so the spread is wide and
-the numbers are indicative, not a benchmark rig.
+both use the pure-Python pump on 3.15 free-threading. **The raw per-run values,
+exact commands and host settings are recorded in
+[the measurements appendices](../execplans/cuprum-v0-2-0-beta3-measurements.md);
+the summary here does not replace them.**
+
+The host was too loaded for a stable wall-clock comparison. Repeated batches of
+the same measurement gave opposite signs, and one `import cuprum` sample
+reached 14.7 s. The honest finding is therefore narrow: **one number is
+reproducible, the module count; the rest are within this host's noise floor.**
+Each table row says which it is.
 
 ### Import and startup
 
-| Workload                                 | beta2  | beta3  |
-| ---------------------------------------- | ------ | ------ |
-| `import cuprum`, min of 20               | 163 ms | 211 ms |
-| Modules imported by `import cuprum`      | 159    | 221    |
-| `polythene --help`, hyperfine mean of 30 | 236 ms | 284 ms |
+| Workload                            | beta2  | beta3  | Confidence                  |
+| ----------------------------------- | ------ | ------ | --------------------------- |
+| Modules imported by `import cuprum` | 159    | 221    | exact, reproducible         |
+| `import cuprum`, min of 20          | 163 ms | 211 ms | **not** reproducible        |
+| `polythene --help`, hyperfine mean  | 236 ms | 284 ms | one batch; host noise large |
 
-The import cost is the one consistent regression. Beta3 imports 62 more
-`cuprum.*` modules eagerly (the byte-stream, capture-policy, detached-launch
-and process-handle families among them), and they are all reachable from
-`import cuprum`. For a CLI whose commands run for seconds, a ~45 ms fixed cost
-is invisible against a pull; for a short-lived script that runs one quick
-command it is a larger fraction of the wall time. See
-[upstream recommendations](#upstream-recommendations).
+Beta3 makes 62 more `cuprum.*` modules reachable from `import cuprum` (the
+byte-stream, capture-policy, detached-launch and process-handle families among
+them). That is a fact about the package. Whether it costs wall time on an idle
+host is not established here: the timing direction flipped between batches
+(beta3 both slower and faster than beta2). It is filed upstream as a
+performance question to confirm on an idle host
+([leynos/cuprum#823](https://github.com/leynos/cuprum/issues/823)), not as a
+demonstrated regression.
 
 ### Representative workloads
 
-| Workload                                        | beta2   | beta3   | Reading                         |
-| ----------------------------------------------- | ------- | ------- | ------------------------------- |
-| `polythene pull` python:3.12-slim, median of 5  | 3.96 s  | 3.89 s  | no change beyond noise          |
-| `polythene exec … true`, median of 15           | 0.552 s | 0.668 s | tracks import + host noise      |
-| 8 MiB, 3-stage pipeline, Python pump, min of 10 | 0.195 s | 0.164 s | equal or faster                 |
-| 8 MiB, 3-stage pipeline, Rust pump, min of 3    | 0.169 s | 0.257 s | high variance, not demonstrated |
-| Parent peak RSS, single command                 | 35.3 MB | 39.0 MB | +3.7 MB, from the module set    |
-| Parent peak RSS, 64 MiB pipeline                | 37.8 MB | 41.2 MB | archive not buffered either way |
-| Full test suite                                 | 36.7 s  | 40.8 s  | +5 tests; the rest is import    |
+| Workload                                        | beta2   | beta3   | Reading                    |
+| ----------------------------------------------- | ------- | ------- | -------------------------- |
+| `polythene pull` python:3.12-slim, median of 7  | 4.52 s  | 4.78 s  | within noise               |
+| `polythene exec … true`, median of 20           | 0.556 s | 0.578 s | within noise               |
+| 8 MiB, 3-stage pipeline, Python pump, min of 10 | 0.118 s | 0.112 s | within noise               |
+| 8 MiB, 3-stage pipeline, Rust pump, min of 3    | 0.169 s | 0.257 s | **not** reproducible       |
+| Parent peak RSS, single command                 | 35.3 MB | 39.0 MB | one sample; larger modules |
+| Parent peak RSS, 64 MiB pipeline                | 37.8 MB | 41.2 MB | one sample                 |
+| Full test suite                                 | 36.7 s  | 40.8 s  | noisy                      |
 
-- **Demonstrated:** the import-time cost and the corresponding small RSS
-  increase. Both are the larger module set, not a change to any Polythene path.
-- **Not demonstrated:** the Rust-pump pipeline ratio. Three repetitions gave
-  ratios from 0.65× to 1.52× in both directions; on a loaded host that is
-  noise, and Cuprum's own guide says the Rust payoff is for large multi-stage
-  pipelines where the difference is per chunk. A dedicated benchmark rig on an
-  idle host is needed to say anything about it.
-- **Unmeasured here:** Windows, macOS, and any host without the Rust wheel but
-  with a different CPython; sustained memory on a multi-GB export; concurrent
-  `exec` runs.
+- **Demonstrated:** the module-count increase. Nothing else rises above the
+  host's variance, in either direction.
+- **Not demonstrated:** any wall-time or memory regression. The Rust-pump
+  pipeline ratio went both ways across repetitions; the parent-RSS figures are
+  single samples; the suite difference is five added tests plus noise.
+- **Unmeasured here:** everything on an idle host; Windows; macOS; a host with
+  the Rust wheel under a different CPython; sustained memory on a multi-GB
+  export; concurrent `exec` runs.
 
-The pull path is dominated by Podman and the filesystem; neither beta moves it
-materially. `polythene exec` is dominated by the bubblewrap probes and the
-final foreground run, both unchanged code.
+The pull path is dominated by Podman and the filesystem; `polythene exec` by
+the bubblewrap probes and the final foreground run. Neither beta changes that
+code, so neither should move those workloads, and within noise they do not.
 
 ## API flexibility
 

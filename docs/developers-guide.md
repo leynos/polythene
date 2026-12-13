@@ -362,10 +362,12 @@ streams optionally, because a foreground run legitimately captures nothing and
 `require_captured()` would raise for it.
 
 The exact type matters: `CapturedResult` is a distinct dataclass and does not
-compare equal to a hand-built `CommandResult`, so a double that returns one or
-the other must match what the real path produces. The recording doubles in
-`tests/support/podman.py` and the CmdMox shims both go through the real
-`run_cmd`, so they see whichever type the production path sees.
+compare equal to a hand-built `CommandResult`. The recording doubles in
+`tests/support/podman.py` replace `run_cmd` and build a real `CommandResult`
+themselves, so they must construct the same type the production path would. The
+CmdMox shims instead leave `run_cmd` in place and answer the child's process,
+so Cuprum returns the real result type for them. A test that asserts on an
+exact type or on equality must know which route it is on.
 
 #### Failures and timeouts
 
@@ -471,7 +473,26 @@ edit. When moving to a new beta:
 1. Read `docs/cuprum-v0-2-0-migration-guide.md` for the previous beta's
    section and apply any "Required if called" rows.
 2. Re-vendor both guides from the new tag with the documentation-vendoring
-   tool; do not edit the imported files by hand.
+   tool; do not edit the imported files by hand. The tool is not vendored into
+   this repository: it lives in
+   [`agent-helper-scripts`](https://github.com/leynos/agent-helper-scripts) as
+   `scripts/vendor_tagged_guides_cli.py`. Clone that repository beside this
+   checkout, check the upstream out at the new tag, and run, from the
+   repository root:
+
+   ```shell
+   uv run --script ../agent-helper-scripts/scripts/vendor_tagged_guides_cli.py \
+       --tag vX.Y.Z-betaN \
+       --repository leynos/cuprum \
+       --source ../cuprum/docs \
+       --output docs \
+       --map users-guide.md=cuprum-users-guide.md \
+       --map v0-2-0-migration-guide.md=cuprum-v0-2-0-migration-guide.md
+   ```
+
+   Verify the source checkout against the tag yourself; the tool does not. The
+   guides' provenance notes name the tool, and the vendoring is reproducible (a
+   second run produces byte-identical files).
 3. Bump `pyproject.toml` and the two examples in
    [the scripting standards](scripting-standards.md), then `uv lock` and
    `uv sync`. The pin contract tests hold the manifest, both halves of the

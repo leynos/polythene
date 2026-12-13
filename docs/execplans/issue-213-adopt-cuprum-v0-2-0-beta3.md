@@ -174,37 +174,45 @@ Success means:
 
 Both checkouts run the same Python 3.15.2 free-threading interpreter with no
 Cuprum Rust wheel, so the pipeline uses the pure-Python pump in both. The beta2
-baseline is a detached worktree at `8766639`. The host is busy (94 GB of 125 GB
-RAM in use, shared Cargo/compiler pool), so treat wall times as indicative
-rather than precise.
+baseline is a detached worktree at `8766639`. The host is heavily loaded (94 GB
+of 125 GB RAM in use, shared compiler pool), so **wall times vary by several
+times between runs** and only the qualitative shape is trustworthy. The raw
+per-run values, the exact commands, and the host settings are recorded in
+[cuprum-v0-2-0-beta3-measurements.md](cuprum-v0-2-0-beta3-measurements.md); the
+table below summarizes it and does not replace it.
 
-| Workload                                            | beta2   | beta3   | Note                           |
+| Workload                                            | beta2   | beta3   | Confidence                     |
 | --------------------------------------------------- | ------- | ------- | ------------------------------ |
-| `import cuprum` (min of 20)                         | 163 ms  | 211 ms  | 159 → 221 modules imported     |
-| `polythene --help` (cold)                           | ~228 ms | ~318 ms | dominated by import            |
-| `polythene pull` python:3.12-slim (median of 5)     | 3.96 s  | 3.89 s  | 146 MB rootfs                  |
-| `polythene exec … true` (median of 15)              | 0.552 s | 0.668 s | bwrap probe + run              |
-| single captured command (min of 50, in process)     | 17.3 ms | 15.1 ms | includes fork/exec             |
-| 8 MiB, 3-stage pipeline (min of 10)                 | 0.195 s | 0.164 s | Python pump                    |
-| 8 MiB, 3-stage pipeline (min of 3, Rust pump, 3.13) | 0.169 s | 0.257 s | high variance; see below       |
-| parent peak RSS, single command                     | 35.3 MB | 39.0 MB | +3.7 MB, from import           |
-| parent peak RSS, 64 MiB pipeline                    | 37.8 MB | 41.2 MB | archive not buffered in either |
-| full test suite                                     | 36.7 s  | 40.8 s  | 315 → 322 tests                |
+| Modules imported by `import cuprum`                 | 159     | 221     | exact, reproducible            |
+| `import cuprum` (min of 20)                         | 163 ms  | 211 ms  | **not** reproducible; see note |
+| `polythene pull` python:3.12-slim (median of 5)     | 3.96 s  | 3.89 s  | within noise                   |
+| `polythene exec … true` (median of 15)              | 0.552 s | 0.668 s | within noise                   |
+| 8 MiB, 3-stage pipeline (min of 10, Python pump)    | 0.118 s | 0.112 s | within noise                   |
+| 8 MiB, 3-stage pipeline (min of 3, Rust pump, 3.13) | 0.169 s | 0.257 s | **not** reproducible           |
+| parent peak RSS, single command                     | 35.3 MB | 39.0 MB | single sample                  |
+| parent peak RSS, 64 MiB pipeline                    | 37.8 MB | 41.2 MB | single sample                  |
+| full test suite                                     | 36.7 s  | 40.8 s  | noisy                          |
 
 Interpretation, carried into the postmortem:
 
-- The **import-time cost** (≈ 45 ms, ≈ 60 extra modules) is the only consistent
-  regression. It reaches the CLI because `pull` and `exec` import Cuprum
-  eagerly; the fixed cost is invisible against a multi-second pull.
-- The Rust-pump pipeline ratio was noisy across repetitions (0.65× to 1.52×
-  beta2→beta3); the medians above are not a demonstrated regression, and the
-  host was under heavy load. The pure-Python pump, which is what this host and
-  its tests use, was consistently equal or faster.
-- Memory is flat: a 64 MiB archive streams without buffering in both versions,
-  and the +3.7 MB is the larger imported module set.
-- `exec` was ~20% slower in this sample, but the two checkouts' bwrap probes
-  are identical code and the difference tracks the import cost plus host noise;
-  it was not reproduced as a code-level change.
+- **The only reproducible number is the module count**: 159 → 221 modules
+  reachable from `import cuprum`. The wall-time version of the same measurement
+  is not stable on this host: repeated batches gave beta3 as both slower (0.21
+  s vs 0.16 s) and faster (0.17 s vs 0.30 s) than beta2, and one sample reached
+  14.7 s. The regression, if any, is below the noise floor here and is filed
+  upstream ([leynos/cuprum#823](https://github.com/leynos/cuprum/issues/823))
+  as something to confirm on an idle host, not as a proven cost.
+- The Rust-pump pipeline ratio was likewise noisy in both directions across
+  repetitions; it is not a demonstrated regression.
+- Memory differences (+3.7 MB) are a single sample each and consistent with the
+  larger module set; they are not a measured distribution.
+- **`polythene pull` and `polythene exec` are unchanged within noise.** Their
+  cost is dominated by Podman, the filesystem, and the bubblewrap probes, none
+  of which beta3 touches.
+- No regression was concealed behind these aggregates: the honest summary is
+  that this host cannot resolve a performance difference of tens of
+  milliseconds, and the deliverable is the method and the raw record, not a
+  verdict.
 
 ## Completion status
 

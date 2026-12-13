@@ -309,13 +309,13 @@ def test_command_result_rejects_a_pipeline_result() -> None:
         command_result(outcome)
 
 
-#: Seconds the producer spends writing after the consumer has read its
-#: readiness marker. beta3 keeps draining an upstream stage for its documented
-#: 0.25 s capture end-of-file window once the downstream stage closes, so a
-#: producer that finishes inside that window still exits normally. A test that
-#: relies on the producer being *released* by a refused pipe writes past it;
-#: see :func:`test_pipeline_releases_an_unbounded_producer`.
-_PRODUCER_BUDGET_S = 0.20
+#: Bytes the live producer writes after the consumer has read its readiness
+#: marker. The whole burst stays below a pipe's capacity, so the producer
+#: finishes and exits 0 even when the reader has gone, without depending on how
+#: long the pump keeps draining once the consumer exits. The test is about
+#: attributing the *consumer's* failure, not about racing a drain window.
+_LIVE_BURST_WRITES = 8
+_LIVE_BURST_CHUNK = 4096
 
 
 def _live_producer_pipeline(consumer_ready: Path) -> tuple[SafeCmd, SafeCmd]:
@@ -328,9 +328,8 @@ def _live_producer_pipeline(consumer_ready: Path) -> tuple[SafeCmd, SafeCmd]:
         "sys.stdout.flush()\n"
         "while not consumer_ready.exists():\n"
         "    time.sleep(0.001)\n"
-        f"end = time.monotonic() + {_PRODUCER_BUDGET_S}\n"
-        "while time.monotonic() < end:\n"
-        "    sys.stdout.write('garbage' * 4000)\n"
+        f"for _ in range({_LIVE_BURST_WRITES}):\n"
+        f"    sys.stdout.write('garbage' * {_LIVE_BURST_CHUNK // 7})\n"
         "    sys.stdout.flush()\n"
         "    time.sleep(0.002)\n",
     )
@@ -357,8 +356,9 @@ def test_pipeline_names_the_consumer_that_died_under_a_live_producer(
     than silently making the export report the wrong command.
 
     The consumer signals readiness only after reading the producer's first
-    output. The producer starts its bounded write window after that signal, so
-    cold interpreter startup does not control whether the stages overlap.
+    output, and the producer writes a bounded burst after that signal, so cold
+    interpreter startup does not control whether the stages overlap and a
+    scheduler stall cannot push the producer past a drain deadline.
     """
     producer, consumer = _live_producer_pipeline(tmp_path / "consumer-ready")
 
@@ -374,8 +374,10 @@ def test_pipeline_names_the_consumer_that_died_under_a_live_producer(
 #: A pipeline whose consumer exits immediately and whose producer keeps
 #: writing. Under the pure-Python pump beta3 closes the upstream pipe once its
 #: post-close window expires, so the producer is released and reports 42. The
-#: outer probe maps "stage 0 failed" to its own status 42, and "the pipeline
-#: ran to its timeout" to 55, so the caller can tell the two apart.
+#: outer probe reports the exact stage codes it observed: 42 when the producer
+#: was released through ``BrokenPipeError`` (code 42) and the consumer exited 0,
+#: 55 on the pipeline timeout, and 99 for any other completed outcome, so a
+#: terminated producer cannot masquerade as a released one.
 _PRODUCER_RELEASE_PROBE = textwrap.dedent(
     """
     import sys
@@ -407,7 +409,8 @@ _PRODUCER_RELEASE_PROBE = textwrap.dedent(
         )
     except TimeoutExpired:
         raise SystemExit(55)
-    raise SystemExit(42 if result.failure_index == 0 else 99)
+    codes = [stage.exit_code for stage in result.stages]
+    raise SystemExit(42 if codes == [42, 0] else 99)
     """
 )
 
