@@ -222,9 +222,9 @@ cid = created.require_captured().stdout.strip()
 ## Upstream recommendations
 
 Each finding gives the observed problem, its evidence, the affected boundary, a
-minimal shape, impact and priority, and a proposed direction. Links are to
-Cuprum issues; those not yet raised are marked **(to raise)** and were checked
-against the existing issue list first.
+minimal shape, impact and priority, and a proposed direction. Each links to a
+Cuprum issue; the existing issue list was searched before filing, and the three
+issues below were raised from this adoption.
 
 ### 1. Make the pipeline producer release uniform across pumps
 
@@ -252,7 +252,8 @@ against the existing issue list first.
   Python pump has, or document the divergence at the top of the pipeline
   section and in `Pipeline.run`. A uniform guarantee is preferable; a
   documented divergence plus a required timeout would at least prevent silent
-  hangs. Issue: **(to raise)**.
+  hangs. Issue:
+  [leynos/cuprum#822](https://github.com/leynos/cuprum/issues/822).
 
 ### 2. Reduce eager import cost, or document it
 
@@ -268,8 +269,9 @@ against the existing issue list first.
   Priority: **medium**, a performance investigation rather than a defect.
 - **Direction:** confirm the cost with a dedicated benchmark (this host was
   loaded), then consider lazy re-exports (`__getattr__` on the package) for the
-  families a basic run does not need. Issue: **(to raise)** as a performance
-  investigation, not a feature request.
+  families a basic run does not need. Issue:
+  [leynos/cuprum#823](https://github.com/leynos/cuprum/issues/823), a
+  performance investigation rather than a feature request.
 
 ### 3. Document how to pin the stream backend in tests
 
@@ -285,8 +287,8 @@ against the existing issue list first.
   **low**, a documentation gap.
 - **Direction:** add a short "Testing a specific backend" note naming the
   environment variable and the fresh-process requirement, and state whether an
-  in-process reset is supported and public. Issue: **(to raise)** as a
-  documentation issue.
+  in-process reset is supported and public. Issue:
+  [leynos/cuprum#824](https://github.com/leynos/cuprum/issues/824).
 
 ### 4. Say plainly that `CapturedResult` does not equal `CommandResult`
 
@@ -301,12 +303,14 @@ against the existing issue list first.
   and ADR-026.
 - **Impact:** low but sharp; it surfaces as a confusing test failure. Priority:
   **low**, documentation.
-- **Direction:** a one-line admonition near the type table. Issue merged with
-  #3 if raised together.
+- **Direction:** a one-line admonition near the type table. Issue:
+  [leynos/cuprum#824](https://github.com/leynos/cuprum/issues/824), filed with
+  the previous item.
 
-No existing Cuprum issue covered these; the search preceded any filing. The two
-**(to raise)** items are defects/gaps in beta3, not requests to expand its
-scope.
+No existing Cuprum issue covered these; the search preceded any filing.
+[#552](https://github.com/leynos/cuprum/issues/552) is the Python-pump fix and
+does not cover the Rust gap. The three filed items are defects and gaps in
+beta3, not requests to expand its scope.
 
 ## What went well
 

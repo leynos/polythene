@@ -205,12 +205,16 @@ Interpretation, carried into the postmortem:
   are identical code and the difference tracks the import cost plus host noise;
   it was not reproduced as a code-level change.
 
-## Remaining work
+## Completion status
 
-1. Postmortem `docs/postmortems/cuprum-v0-2-0-beta3-adoption.md` with the
-   evidence above and the upstream findings (producer release is
-   Python-pump-only; import-time module growth).
-2. Update ADR 003 (beta3, `CapturedResult`, exit-status guard, catalogues),
-   the developers' guide, and `docs/scripting-standards.md`; add a
-   `docs/contents.md` index.
-3. Raise the upstream issues and link them from the postmortem and PR.
+1. Postmortem written:
+   [cuprum-v0-2-0-beta3-adoption.md](../postmortems/cuprum-v0-2-0-beta3-adoption.md).
+2. ADR 003 amended; developers' guide, scripting standards and `AGENTS.md`
+   updated; `docs/contents.md` added.
+3. Upstream issues raised from the postmortem and linked:
+   [#822](https://github.com/leynos/cuprum/issues/822) (producer release is
+   Rust-pump-specific), [#823](https://github.com/leynos/cuprum/issues/823)
+   (import-time cost), [#824](https://github.com/leynos/cuprum/issues/824)
+   (backend pinning in tests, `CapturedResult` equality).
+
+Remaining before merge: finish the PR review cycle and merge.
