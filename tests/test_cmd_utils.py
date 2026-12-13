@@ -7,6 +7,7 @@ import inspect
 import os
 import re
 import sys
+import textwrap
 import typing as typ
 
 import pytest
@@ -19,6 +20,7 @@ from cuprum import (
     SafeCmd,
     SafeCmdBuilder,
     TimeoutExpired,
+    is_rust_available,
 )
 
 from polythene import cmd_utils
@@ -30,6 +32,7 @@ from polythene.cmd_utils import (
     program,
     run_cmd,
 )
+from tests.support.process import run_command
 
 if typ.TYPE_CHECKING:
     from pathlib import Path
@@ -306,11 +309,13 @@ def test_command_result_rejects_a_pipeline_result() -> None:
         command_result(outcome)
 
 
-#: Seconds the producer spends writing after the consumer has read its
-#: readiness marker. Cuprum's pure-Python pump gives an upstream stage only
-#: ``_POST_CLOSE_DRAIN_TIMEOUT_S`` (0.25 s in cuprum 0.2.0b2) to reach EOF once
-#: the downstream stage closes, so this stays inside that window.
-_PRODUCER_BUDGET_S = 0.20
+#: Bytes the live producer writes after the consumer has read its readiness
+#: marker. The whole burst stays below a pipe's capacity, so the producer
+#: finishes and exits 0 even when the reader has gone, without depending on how
+#: long the pump keeps draining once the consumer exits. The test is about
+#: attributing the *consumer's* failure, not about racing a drain window.
+_LIVE_BURST_WRITES = 8
+_LIVE_BURST_CHUNK = 4096
 
 
 def _live_producer_pipeline(consumer_ready: Path) -> tuple[SafeCmd, SafeCmd]:
@@ -323,9 +328,8 @@ def _live_producer_pipeline(consumer_ready: Path) -> tuple[SafeCmd, SafeCmd]:
         "sys.stdout.flush()\n"
         "while not consumer_ready.exists():\n"
         "    time.sleep(0.001)\n"
-        f"end = time.monotonic() + {_PRODUCER_BUDGET_S}\n"
-        "while time.monotonic() < end:\n"
-        "    sys.stdout.write('garbage' * 4000)\n"
+        f"for _ in range({_LIVE_BURST_WRITES}):\n"
+        f"    sys.stdout.write('garbage' * {_LIVE_BURST_CHUNK // 7})\n"
         "    sys.stdout.flush()\n"
         "    time.sleep(0.002)\n",
     )
@@ -352,8 +356,9 @@ def test_pipeline_names_the_consumer_that_died_under_a_live_producer(
     than silently making the export report the wrong command.
 
     The consumer signals readiness only after reading the producer's first
-    output. The producer starts its bounded write window after that signal, so
-    cold interpreter startup does not control whether the stages overlap.
+    output, and the producer writes a bounded burst after that signal, so cold
+    interpreter startup does not control whether the stages overlap and a
+    scheduler stall cannot push the producer past a drain deadline.
     """
     producer, consumer = _live_producer_pipeline(tmp_path / "consumer-ready")
 
@@ -366,40 +371,95 @@ def test_pipeline_names_the_consumer_that_died_under_a_live_producer(
     assert failure_detail(outcome) == "stage 1 (exit status 3)"
 
 
-def test_pipeline_settles_on_the_pure_python_stream_backend(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    """The pipeline must build the same answer whatever stream backend runs it.
-
-    cuprum dispatches its stream pump to a Rust extension when one is
-    installed and to a pure-Python fallback otherwise. Only the fallback
-    enforces the bounded post-close drain, and a producer that outlives it is
-    left blocked on a pipe, so a pipeline that settles under Rust can hang
-    under Python. The test above runs whichever backend this host resolved;
-    this one pins the fallback so a change that only works on the fast path
-    fails here instead of on a machine without the extension.
+#: A pipeline whose consumer exits immediately and whose producer keeps
+#: writing. Under the pure-Python pump beta3 closes the upstream pipe once its
+#: post-close window expires, so the producer is released and reports 42. The
+#: outer probe reports the exact stage codes it observed: 42 when the producer
+#: was released through ``BrokenPipeError`` (code 42) and the consumer exited 0,
+#: 55 on the pipeline timeout, and 99 for any other completed outcome, so a
+#: terminated producer cannot masquerade as a released one.
+_PRODUCER_RELEASE_PROBE = textwrap.dedent(
     """
-    from cuprum import _backend, rust
+    import sys
 
-    if not rust.is_rust_available():
-        # Pinning the fallback is what this test adds, so on a host that
-        # already runs it there is nothing left to distinguish.
-        return
+    from cuprum import Program, ProgramCatalogue, RunOutputOptions, TimeoutExpired, sh
 
-    monkeypatch.setattr(_backend, "_RUST_AVAILABILITY_FOR_TESTING", False)
-    monkeypatch.setattr(_backend, "_check_rust_available", lambda: False)
-    monkeypatch.setattr(
-        _backend, "get_stream_backend", lambda: _backend.StreamBackend.PYTHON
+    python = Program(sys.executable)
+    catalogue = ProgramCatalogue.from_programs(python, name="backend-probe")
+    build = sh.make(python, catalogue=catalogue)
+    producer = build(
+        "-c",
+        "import os, sys, time\\n"
+        "sys.stdout.write('ready\\\\n'); sys.stdout.flush()\\n"
+        "time.sleep(0.05)\\n"
+        "try:\\n"
+        "    while True:\\n"
+        "        sys.stdout.write('x' * 65536); sys.stdout.flush()\\n"
+        "except BrokenPipeError:\\n"
+        "    os._exit(42)\\n",
+    )
+    consumer = build(
+        "-c",
+        "import sys\\n"
+        "if sys.stdin.readline() != 'ready\\\\n': sys.exit(4)\\n",
+    )
+    try:
+        result = (producer | consumer).run_sync(
+            output=RunOutputOptions(capture=True), timeout=20
+        )
+    except TimeoutExpired:
+        raise SystemExit(55)
+    codes = [stage.exit_code for stage in result.stages]
+    raise SystemExit(42 if codes == [42, 0] else 99)
+    """
+)
+
+
+def test_pipeline_releases_an_unbounded_producer_on_the_python_pump() -> None:
+    """beta3 closes the upstream pipe, so a producer still writing is freed.
+
+    The producer waits 0.05 s, then writes without limit, so it outlasts the
+    documented 0.25 s post-close drain window (`capture EOF grace` in the
+    users' guide) and exits 42 on the ``BrokenPipeError`` the closed pipe
+    raises. beta2 left such a producer blocked and the pipeline ran to its
+    timeout; beta3 settles in well under a second. The consumer exits
+    successfully, so stage 0 can only be the producer.
+
+    The backend is resolved once per process and cached. The probe therefore
+    runs in a fresh interpreter with ``CUPRUM_STREAM_BACKEND=python``, the
+    documented control, rather than reaching for a private testing hook.
+    """
+    outcome = run_command(
+        [sys.executable, "-c", _PRODUCER_RELEASE_PROBE],
+        env={**os.environ, "CUPRUM_STREAM_BACKEND": "python"},
+        timeout=60,
     )
 
-    producer, consumer = _live_producer_pipeline(tmp_path / "consumer-ready")
+    assert outcome.exit_code == 42, outcome.require_captured().stderr
 
-    outcome = run_cmd(producer | consumer, timeout=30)
 
-    assert isinstance(outcome, PipelineResult)
-    assert outcome.failure_index == 1
-    assert fail_on_error(outcome) == 3
+@pytest.mark.skipif(
+    not is_rust_available(), reason="the Rust stream backend is not installed"
+)
+def test_the_rust_pump_does_not_release_the_producer() -> None:
+    """A backend gap that makes the pipeline timeout load-bearing.
+
+    The producer release is a property of the pure-Python pump. A successful
+    native hand-off has no bounded post-close window to expire, so a producer
+    that never stops writing keeps the hop busy until the pipeline's own
+    ``timeout=``. ``export_rootfs`` forwards a timeout but ``polythene pull``
+    defaults it to ``None``, so an export is bounded this way only when the
+    caller passes ``--timeout``; without one the Rust pump can hang. This test
+    records the limitation instead of assuming the release covers both
+    backends, and the probe maps the pipeline's timeout to status 55.
+    """
+    outcome = run_command(
+        [sys.executable, "-c", _PRODUCER_RELEASE_PROBE],
+        env={**os.environ, "CUPRUM_STREAM_BACKEND": "rust"},
+        timeout=60,
+    )
+
+    assert outcome.exit_code == 55, outcome.require_captured().stderr
 
 
 def test_failure_detail_reports_one_for_an_outcome_that_succeeded() -> None:

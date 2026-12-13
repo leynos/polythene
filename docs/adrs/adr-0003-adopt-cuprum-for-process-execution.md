@@ -2,13 +2,14 @@
 
 ## Status
 
-Accepted, 2026-10-26. Polythene starts every external process through cuprum,
-and neither `subprocess` nor `plumbum` remains in the tree. The dependency is
-pinned to one exact pre-release, `cuprum==0.2.0b2`.
+Accepted, 2026-10-26. Amended, 2026-12-13: the pin moved to `0.2.0b3`, whose
+published release is now adopted (issue #213). Polythene starts every external
+process through cuprum, and neither `subprocess` nor `plumbum` remains in the
+tree. The dependency is pinned to one exact pre-release, `cuprum==0.2.0b3`.
 
 ## Date
 
-2026-10-26.
+2026-10-26; amended 2026-12-13 for the beta3 upgrade.
 
 ## Context and problem statement
 
@@ -59,11 +60,13 @@ and its raise-on-non-zero default is the behaviour being moved away from.
 
 ### Option C: Adopt cuprum, pinned to `0.2.0b2`
 
-Accepted. cuprum builds a command from a `Program` that a `ProgramCatalogue`
-must already allowlist; refuses an uncurated name at build time; reports a
-non-zero exit as data on `CommandResult`; carries `cwd` and environment on an
-`ExecutionContext` rather than in process-global state; and joins stages with
-`|` into a `Pipeline` whose `PipelineResult` reports every stage.
+Accepted, and later moved to `0.2.0b3` under
+[amendment](#amendment-adopt-020b3). cuprum builds a command from a `Program`
+that a `ProgramCatalogue` must already allowlist; refuses an uncurated name at
+build time; reports a non-zero exit as data on `CommandResult`; carries `cwd`
+and environment on an `ExecutionContext` rather than in process-global state;
+and joins stages with `|` into a `Pipeline` whose `PipelineResult` reports
+every stage.
 
 ## Decision outcome
 
@@ -137,6 +140,45 @@ working-tree check could see it.
 - `ProgramCatalogue` exposes membership through its `allowlist` property; there
   is no public `.projects`. Nothing in polythene depends on it, but a future
   reader looking for the declared projects will not find them there.
+
+## Amendment: adopt `0.2.0b3`
+
+Issue #213 moved the pin from `0.2.0b2` to the published `0.2.0b3`, vendored
+both of Cuprum's guides at the release tag (`docs/cuprum-users-guide.md`,
+`docs/cuprum-v0-2-0-migration-guide.md`), and evaluated the beta2 → beta3
+delta. The decision to use Cuprum is unchanged; this records what the newer
+beta changed for Polythene and what it exposed:
+
+- **Captured results are `CapturedResult`.** A captured single command's
+  `stdout` and `stderr` are always strings. Polythene reads the captured probe
+  and container-create streams through `require_captured()`, so a forgotten
+  capture raises rather than reading as an empty diagnostic. Streams a
+  foreground run legitimately leaves absent (`failure_detail`, the
+  permission-denied check) stay optional.
+- **A catalogue is built with `ProgramCatalogue.from_project`.** This is the
+  beta3 one-value form of the single-project constructor; behaviour is
+  unchanged.
+- **The CLI arms `cuprum.install_exit_status_guard()`.** CPython's final stream
+  flush replaces an application's exit status with `120` when a reader has gone
+  away. The guard, new in beta3, preserves Polythene's own status on the
+  diagnostic paths; the documented `pull | head` idiom was already safe.
+- **Configured timeouts include post-exit work.** A `timeout=` now bounds the
+  drain and cleanup as well as the wait for the child. Polythene already passed
+  the caller's timeout to every external command, so no call site changed; the
+  bound is now tighter and documented in the developers' guide.
+- **The pipeline producer release is a pure-Python-pump property.** When a
+  later stage exits early, beta3 closes the upstream pipe only under the
+  pure-Python pump; a successful Rust hand-off keeps the producer running until
+  the pipeline's own `timeout=`. `export_rootfs` forwards whatever timeout it
+  is given, but `polythene pull` defaults it to `None`, so an export is bounded
+  this way only when the caller supplies `--timeout`; without one, an export
+  can wait indefinitely on the Rust pump. This is the adoption's headline
+  finding and is recorded in the postmortem and in the test that pins it.
+
+The pinned-beta risk above is unchanged: the exact pin and its contract test
+still contain a prerelease change to one reviewed edit. The beta3 evaluation,
+with measurements and upstream findings, is in
+[the postmortem](../postmortems/cuprum-v0-2-0-beta3-adoption.md).
 
 ## Architectural rationale
 

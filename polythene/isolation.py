@@ -13,6 +13,7 @@ from collections import abc as cabc
 from pathlib import Path
 
 import cyclopts
+from cuprum import install_exit_status_guard
 from cyclopts import App, Parameter
 from uuid6 import uuid7
 
@@ -148,7 +149,11 @@ def _local_image_exists(
         return True
     if result.exit_code == 1:
         return False
-    _error(f"Failed to check for local image {image}: {(result.stderr or '').strip()}")
+    # Captured, so both streams are text. ``require_captured()`` narrows the
+    # result rather than coalescing a missing stream to ``""``, which would
+    # turn a forgotten capture into an apparently empty diagnostic.
+    stderr = result.require_captured().stderr
+    _error(f"Failed to check for local image {image}: {stderr.strip()}")
     raise SystemExit(fail_on_error(result))
 
 
@@ -214,7 +219,7 @@ def export_rootfs(image: str, dest: Path, *, timeout: int | None = None) -> None
     if not created.ok:
         _error(f"Failed to create container from {image}: {failure_detail(created)}")
         raise SystemExit(fail_on_error(created))
-    cid = (created.stdout or "").strip()
+    cid = created.require_captured().stdout.strip()
     try:
         log(f"Exporting rootfs of {cid} → {dest}")
         # Cuprum streams a pipeline stage-by-stage without buffering the whole
@@ -362,7 +367,16 @@ def cmd_exec(
 
 
 def main(argv: typ.Sequence[str] | None = None) -> None:
-    """Invoke the Cyclopts CLI entry point."""
+    """Invoke the Cyclopts CLI entry point.
+
+    The exit-status guard is armed before the app writes anything. CPython
+    flushes the standard streams after every ``atexit`` callback, so a reader
+    that has gone away — ``polythene ... | head -0`` — would otherwise replace
+    our status with ``120``. Cuprum's guard redirects only the stream whose
+    flush finds ``BrokenPipeError``, so a diagnostic still reaches a live
+    reader intact.
+    """
+    install_exit_status_guard()
     if argv is None:
         argv = sys.argv[1:]
     app(list(argv))

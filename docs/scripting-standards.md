@@ -50,7 +50,7 @@ as a default.
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cuprum==0.2.0b2"]
+# dependencies = ["cuprum==0.2.0b3"]
 # ///
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ Employ Cyclopts when a script requires parameters, particularly under CI with
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b2"]
+# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b3"]
 # ///
 
 from __future__ import annotations
@@ -242,7 +242,7 @@ result = git("--no-pager", "log", "-1", "--pretty=%H").run_sync(
 if result.exit_code != 0:
     # Handle gracefully; result.stderr holds the tool's own diagnostic.
     raise SystemExit(result.exit_code)
-last_commit = result.stdout.strip()
+last_commit = result.require_captured().stdout.strip()
 
 # Pipelines join with |, and the result carries every stage.
 shortlog = (git("--no-pager", "log", "--oneline") | sh.make(
@@ -260,6 +260,24 @@ if not shortlog.ok:
 captures as well; naming it makes the read of `stdout`/`stderr` explicit.
 `run_sync` takes its options as keyword arguments only —
 `run_sync(RunOutputOptions(...))` is a `TypeError`.
+
+A call with **no** `output` argument returns `CapturedResult`, whose `stdout`
+and `stderr` are always strings. A call that **passes** `RunOutputOptions` is
+typed as returning `CommandResult`, because those options can disable capture,
+so `stdout` is `str | None` and a bare `.strip()` does not type-check. Narrow
+first with `require_captured()`:
+
+```python
+result = command.run_sync(output=RunOutputOptions(capture=True))
+captured = result.require_captured()  # ValueError names a stream that is absent
+print(captured.stdout.strip(), captured.stderr)
+```
+
+That is why the example above reads `result.require_captured().stdout.strip()`.
+
+`require_captured()` keeps an empty captured stream distinct from one that was
+never captured; coalescing with `or ""` would turn a forgotten capture into an
+apparently empty diagnostic.
 
 ### Working directory and environment management
 
@@ -289,7 +307,7 @@ identity = git("var", "GIT_AUTHOR_IDENT").run_sync(
         env={"GIT_AUTHOR_NAME": "CI", "GIT_AUTHOR_EMAIL": "ci@example.org"},
     ),
 )
-assert identity.stdout.startswith("CI <ci@example.org>")
+assert identity.require_captured().stdout.startswith("CI <ci@example.org>")
 
 # REPLACE renders from an empty environment instead; use it to prove what the
 # child can see, or to keep a credential-bearing variable out of it.
@@ -379,7 +397,7 @@ stripped = sh.make(Program("sed"), catalogue=CATALOGUE)(
     output=RunOutputOptions(capture=True),
     stdin=StdinInput(text="v1.2.3\nv2.0.0\n"),
 )
-assert stripped.stdout.splitlines() == ["1.2.3", "2.0.0"]
+assert stripped.require_captured().stdout.splitlines() == ["1.2.3", "2.0.0"]
 
 # Multi-stage pipeline: the last stage's stdout is `PipelineResult.stdout`.
 count = (git("--no-pager", "log", "--oneline") | sh.make(
@@ -468,7 +486,7 @@ except FileNotFoundError:
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b2"]
+# dependencies = ["cyclopts>=4.25,<6.0", "cuprum==0.2.0b3"]
 # ///
 
 from __future__ import annotations

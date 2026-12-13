@@ -69,6 +69,10 @@ def _reports_permission_denied(outcome: CommandOutcome) -> bool:
     """
     if fail_on_error(outcome) == 0:
         return False
+    # A pipeline never reaches this predicate, and a foreground run captures
+    # nothing, so an absent stream is a legitimate "nothing to inspect" here
+    # rather than a forgotten capture. ``require_captured()`` would raise for
+    # the foreground case, which is why the stream is read directly.
     stderr = outcome.stderr if isinstance(outcome, CommandResult) else None
     return "Permission denied" in (stderr or "")
 

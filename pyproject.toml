@@ -12,7 +12,7 @@ dependencies = [
     # Pinned exactly: cuprum is pre-release, so a range would admit a beta this
     # suite has not exercised. `tests/workflow_contracts/test_cuprum_pin.py`
     # holds the pin, the lock, and the installed version together.
-    "cuprum==0.2.0b2",
+    "cuprum==0.2.0b3",
     "cyclopts>=4.25,<6.0",
     "uuid6>=2025.0.1",
 ]
@@ -50,6 +50,11 @@ dev = [
     "pytest-timeout",
     "pyyaml>=6.0.3",
     "packaging>=25.0,<27",
+    # Command doubles for tests that drive a real process boundary without a
+    # container runtime. Real-process evidence still comes from
+    # `tests/support/process.py`; CmdMox stands in for tools a test cannot (or
+    # should not) start, such as a container engine.
+    "cmd-mox>=0.2.0,<0.3",
 ]
 
 [tool.setuptools.packages.find]

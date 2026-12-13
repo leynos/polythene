@@ -286,15 +286,22 @@ its helpers and name cuprum's types, `backends.py` importing `CommandResult` and
 [Testing strategy](#testing-strategy) builds cuprum values as well, so that the
 suite starts children the same way. Two decisions live in `cmd_utils.py`.
 
+The dependency is pinned to `cuprum==0.2.0b3`. Cuprum's own documentation is
+vendored at that release: [the users' guide](cuprum-users-guide.md) and
+[the 0.2.0 migration guide](cuprum-v0-2-0-migration-guide.md). They are
+verbatim upstream imports and are not edited here; see
+[Upgrading Cuprum](#upgrading-cuprum).
+
 **The catalogue decides what may run.** `POLYTHENE_CATALOGUE` curates exactly
 the executables the package starts: `podman`, `tar`, `bwrap`, `proot`, and
-`chroot`. `program(name)` asks cuprum for a builder for one of those names, and
-cuprum refuses a name the catalogue does not list *when the command is built*,
-so a typo in a backend's binary fails before any probe spawns. The check is on
-the name, not on `PATH`: `get_command` performs the `shutil.which` check
-separately, because cuprum resolves an executable only when the command runs
-and the CLI's documented missing-binary behaviour is the `127` exit with its
-one-line diagnostic.
+`chroot`. It is built with `ProgramCatalogue.from_project`, beta3's one-value
+form of the single-project constructor. `program(name)` asks cuprum for a
+builder for one of those names, and cuprum refuses a name the catalogue does
+not list *when the command is built*, so a typo in a backend's binary fails
+before any probe spawns. The check is on the name, not on `PATH`: `get_command`
+performs the `shutil.which` check separately, because cuprum resolves an
+executable only when the command runs and the CLI's documented missing-binary
+behaviour is the `127` exit with its one-line diagnostic.
 
 **`run_cmd` is the single place that starts a command.** It echoes
 `$ <command>` to stderr, runs the command through cuprum's `run_sync`, and
@@ -343,6 +350,25 @@ Every foreground call inherits the streams it did not explicitly redirect, and
 the child keeps the caller's stdin, so a foreground command that reads stdin
 sees the terminal rather than an immediate EOF.
 
+#### Captured results
+
+A captured single command returns `cuprum.CapturedResult`, whose `stdout` and
+`stderr` are always strings; an empty stream is `""`. Read them through
+`result.require_captured()` where a capture is required — the image probe's
+stderr and the created container's stdout — so a caller that forgot to capture
+gets a `ValueError` naming the missing stream rather than an apparently empty
+diagnostic. `failure_detail` and the bubblewrap permission check still read the
+streams optionally, because a foreground run legitimately captures nothing and
+`require_captured()` would raise for it.
+
+The exact type matters: `CapturedResult` is a distinct dataclass and does not
+compare equal to a hand-built `CommandResult`. The recording doubles in
+`tests/support/podman.py` replace `run_cmd` and build a real `CommandResult`
+themselves, so they must construct the same type the production path would. The
+CmdMox shims instead leave `run_cmd` in place and answer the child's process,
+so Cuprum returns the real result type for them. A test that asserts on an
+exact type or on equality must know which route it is on.
+
 #### Failures and timeouts
 
 `failure_detail` renders a one-line diagnostic from a result: the captured
@@ -366,7 +392,32 @@ exception type to catch.
 The `timeout` value travels with each operation rather than the invocation: in
 `pull` it reaches the probe, the pull, `create`, the export, and `rm`, and in
 `exec` it reaches every probe and the final execution. It is therefore a budget
-per external command, not for the whole run.
+per external command, not for the whole run. Since beta3 that budget includes
+the work after the direct child exits — draining the export pipeline and
+settling the capture — so a descendant that inherits a pipe can no longer keep
+a timed run open past its deadline. The users' guide's
+[Timeout](cuprum-users-guide.md#handle-a-slow-command) section states the exact
+cleanup allowances.
+
+#### The pipeline producer release
+
+When a later pipeline stage exits before an earlier one has finished writing,
+beta3 closes the upstream pipe once its bounded post-close window expires, so a
+producer that keeps writing receives a broken pipe and the pipeline settles.
+`podman export | tar` relies on this: a `tar` that gives up early must not leave
+`podman export` blocked on a full pipe.
+
+The release is a **pure-Python-pump** property. A successful native Rust
+hand-off has no bounded window to expire, so under the Rust backend the
+pipeline instead ends at its own `timeout=`. `export_rootfs` forwards whatever
+timeout it is given, but `polythene pull` defaults it to `None`: an export is
+bounded by the Rust pump only when the caller supplies `--timeout`, and with no
+`--timeout` it can wait indefinitely on a producer that ignores the closed
+pipe. The tests pin both behaviours with `CUPRUM_STREAM_BACKEND`: the
+Python-pump release is a positive assertion, and the Rust-pump limitation is
+recorded explicitly so a Cuprum change that closes the gap is noticed. See
+[the postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md) for the
+measurements and the upstream finding.
 
 ### `PolytheneSession`
 
@@ -397,6 +448,61 @@ The details that callers depend on:
   working directory. `env` defaults to a copy of `os.environ` taken when the
   session is constructed.
 
+### The exit-status guard
+
+`polythene.isolation.main` calls `cuprum.install_exit_status_guard()` before
+anything writes output. CPython flushes `sys.stdout` and `sys.stderr` after
+every `atexit` callback; if a reader has gone away — `polythene ... | head` —
+that flush fails and the interpreter reports `120` in place of the status the
+CLI asked for. The guard redirects only the stream whose flush finds
+`BrokenPipeError`, so a diagnostic still reaches a live reader and the status
+is preserved. `tests/test_exit_status_guard.py` closes a real pipe descriptor
+and asserts the requested status survives.
+
+The guard is a per-process concern, not a per-run one, so it lives at the entry
+point and nowhere else. It does not cover writes the application makes while
+running — cuprum's `BrokenPipePolicy` covers its own echo path — and a child
+that writes to a possibly-closed pipe needs its own guard; the pipeline release
+test shows a producer that would otherwise exit `120`.
+
+### Upgrading Cuprum
+
+The dependency is a pre-release pinned exactly, so an upgrade is a deliberate
+edit. When moving to a new beta:
+
+1. Read `docs/cuprum-v0-2-0-migration-guide.md` for the previous beta's
+   section and apply any "Required if called" rows.
+2. Re-vendor both guides from the new tag with the documentation-vendoring
+   tool; do not edit the imported files by hand. The tool is not vendored into
+   this repository: it lives in
+   [`agent-helper-scripts`](https://github.com/leynos/agent-helper-scripts) as
+   `scripts/vendor_tagged_guides_cli.py`. Clone that repository beside this
+   checkout, check the upstream out at the new tag, and run, from the
+   repository root:
+
+   ```shell
+   uv run --script ../agent-helper-scripts/scripts/vendor_tagged_guides_cli.py \
+       --tag vX.Y.Z-betaN \
+       --repository leynos/cuprum \
+       --source ../cuprum/docs \
+       --output docs \
+       --map users-guide.md=cuprum-users-guide.md \
+       --map v0-2-0-migration-guide.md=cuprum-v0-2-0-migration-guide.md
+   ```
+
+   Verify the source checkout against the tag yourself; the tool does not. The
+   guides' provenance notes name the tool, and the vendoring is reproducible (a
+   second run produces byte-identical files).
+3. Bump `pyproject.toml` and the two examples in
+   [the scripting standards](scripting-standards.md), then `uv lock` and
+   `uv sync`. The pin contract tests hold the manifest, both halves of the
+   lock, and the installed interpreter together.
+4. Run the suite on both stream backends if the host has the Rust wheel:
+   `CUPRUM_STREAM_BACKEND=python` and `CUPRUM_STREAM_BACKEND=rust` select the
+   pump explicitly, and the backend is resolved once per process.
+5. Record any behavioural change in this section and, for a beta that changes
+   observable behaviour, in the postmortem or a migration note.
+
 ## Testing strategy
 
 Every test lives under `tests/`. `tests/`, `tests/bdd/`, and `tests/support/`
@@ -423,6 +529,8 @@ instead. The cuprum pin readers already live there, in
 | `tests/test_workflow_contract.py`               | Contract tests for the mutation-testing caller workflow                                                                                                             |
 | `tests/workflow_contracts/test_cv005_wiring.py` | Contract tests for the CV-005 checker's local wiring                                                                                                                |
 | `tests/workflow_contracts/test_cuprum_pin.py`   | Contract tests holding the cuprum pin, the lock, and the installed version together                                                                                 |
+| `tests/test_export_rootfs_cmdmox.py`            | Drives the real `podman export \| tar` pipeline through CmdMox shims                                                                                                |
+| `tests/test_exit_status_guard.py`               | Holds the CLI's exit status through a closed pipe reader                                                                                                            |
 
 Test bodies call real functions. Where a module starts a process, the double
 replaces the resolution point rather than the logic: `tests/support/podman.py`
@@ -437,6 +545,29 @@ the code under test exercises the same accessors production uses. The recorded
 other run options, so a test can assert ordering and exact arguments. Other
 tests run genuinely lightweight commands — `echo`, `sh`, and a one-line Python
 snippet — through cuprum, which is what the `run_cmd` tests are about.
+
+`tests/test_export_rootfs_cmdmox.py` adds a second, independent route to the
+same code: it leaves `run_cmd` in place and lets [CmdMox](#cmdmox) shims answer
+the real `podman` and `tar` names, so Cuprum itself executes the
+`podman export | tar` pipeline. Cuprum and CmdMox are independent
+implementations, so a Cuprum behaviour the recording doubles merely *assume* —
+stage attribution, capture types, the pipeline pumping — fails here rather than
+passing two mutually confirming fakes. Neither route replaces real-process
+evidence: `tests/support/process.py` and the CLI fixtures still cross a genuine
+process boundary, and the exit-status and producer-release tests use real pipes.
+
+### CmdMox
+
+CmdMox provides the `cmd_mox` fixture, registered by name in `tests/conftest.py`
+(`pytest_plugins = ("cmd_mox.pytest_plugin",)`) so an install of the package
+changes no suite that has not asked for it. A double is registered per program
+name (`spy`, `stub`, or `mock`); a second registration of the same name returns
+the first double, so several invocations of one program are expressed by a
+`runs(handler)` callback that branches on `invocation.args`, not by several
+mocks. Use `spy` when the test asserts what ran, `stub` for a canned answer no
+test inspects, and `mock` only when the call count is the point. Real commands
+are never a good fit for `mock` here: the handler is where the
+argv-to-behaviour mapping lives.
 
 Anything that must cross a real process boundary goes through
 `tests/support/process.py`, which builds a one-program catalogue per call. That
@@ -463,11 +594,12 @@ specially, and `from conftest import ...` can otherwise create a second,
 structurally identical copy of a type under some import-mode combinations — the
 problem mutmut's sandbox exposed.
 
-The suite uses no mocking framework: there is no `cmd-mox` and no
-`pytest-mock`, and neither is a declared dependency. Doubles are handwritten
-classes, a local stub, or `monkeypatch`. `pytest-timeout` is a development
-dependency, and `[tool.pytest.ini_options]` sets `timeout = 30`, so every test
-is killed after thirty seconds.
+The suite uses `cmd-mox` (see [CmdMox](#cmdmox)) and no other mocking
+framework: there is no `pytest-mock`, and it is not a declared dependency.
+Elsewhere, doubles are handwritten classes, a local stub, or `monkeypatch`.
+`cmd-mox` and `pytest-timeout` are development dependencies, and
+`[tool.pytest.ini_options]` sets `timeout = 30`, so every test is killed after
+thirty seconds.
 
 ### CLI contract tests
 

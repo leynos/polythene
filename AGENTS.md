@@ -196,5 +196,12 @@ directory:
 
 Additional docs:
 
+- [Documentation contents](docs/contents.md) - Index of every document in the
+  repository
+- [Cuprum users' guide](docs/cuprum-users-guide.md) - Vendored Cuprum guide for
+  the pinned beta, the reference for every process Cuprum starts
+- [Cuprum 0.2.0 migration guide](docs/cuprum-v0-2-0-migration-guide.md) -
+  Vendored upgrade guide for the beta2 to beta3 boundary
+
 - [Scripting Standards](docs/scripting-standards.md) - Guidance for writing
   robust scripts
