@@ -13,24 +13,33 @@ VENV_TOOLS = pytest
 # `scripts/` holds the stdlib-only release reconciliation the tag workflow
 # runs; it is still Python, so the format, lint, and typecheck gates read it.
 PYTHON_TARGETS := polythene tests scripts
+# Every uv call goes through the vendored helper, which cleans the environment,
+# uses the global uv cache, runs offline first and goes online at most once. See
+# https://github.com/leynos/shared-actions/tree/main/uv_gate for the contract.
+# The one exception is typos-config-builder at a release tag, which the spelling
+# baseline requires to be called directly.
+UV_GATE ?= python3 scripts/uv_gate.py
 UV ?= uv
-UV_ENV = UV_CACHE_DIR=.uv-cache UV_TOOL_DIR=.uv-tools
+# The helper finds uv on PATH, so a caller's UV=/path/to/uv is honoured by putting
+# that uv's directory first on PATH for every recipe.
+export PATH := $(if $(findstring /,$(UV)),$(patsubst %/,%,$(dir $(UV))):)$(PATH)
 
 # The CV-005 CodeScene contracts live in shared-actions and run from a full
 # commit, so a fix is a pin bump. `.github/cv005.toml` holds this repository's
 # only parameters.
 CV005_CONTRACTS_REF ?= 88977798a5c3bae1549afb99642529488c665276
-CV005_CONTRACTS = $(UV_ENV) $(UV) tool run --python 3.13 \
-	--from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' \
-	cv005-contracts
+CV005_CONTRACTS = $(UV_GATE) tool --python 3.13 --from 'git+https://github.com/leynos/shared-actions@$(CV005_CONTRACTS_REF)\#subdirectory=packages/cv005-contracts' -- cv005-contracts
 
 TYPOS_CONFIG_BUILDER_VERSION ?= v0.1.3
-TYPOS_CONFIG_BUILDER = $(UV_ENV) $(UV) tool run --python 3.14 --from \
+TYPOS_CONFIG_BUILDER = $(UV) tool run --python 3.14 --from \
 	"git+https://github.com/leynos/typos-config-builder.git@$(TYPOS_CONFIG_BUILDER_VERSION)" \
 	typos-config-builder
 
-.PHONY: help all clean build build-release lint fmt check-fmt markdownlint \
+.PHONY: prepare help all clean build build-release lint fmt check-fmt markdownlint \
 	nixie spelling test typecheck $(TOOLS) $(VENV_TOOLS) test-workflow-contracts interrogate yamllint actionlint
+
+prepare: ## Install the locked development environment, offline first
+	$(UV_GATE) prepare --group dev
 
 .DEFAULT_GOAL := all
 test-workflow-contracts: ## Check the CV-005 CodeScene workflow contracts
@@ -38,11 +47,7 @@ test-workflow-contracts: ## Check the CV-005 CodeScene workflow contracts
 
 all: build check-fmt test typecheck spelling test-workflow-contracts
 
-.venv: pyproject.toml
-	UV_CACHE_DIR=.uv-cache uv venv --clear
-
-build: uv .venv ## Build virtual-env and install deps
-	UV_CACHE_DIR=.uv-cache uv sync --group dev
+build: uv prepare ## Build virtual-env and install deps
 
 build-release: build ## Build artefacts (sdist & wheel)
 	python -m build --sdist --wheel
@@ -61,7 +66,7 @@ define ensure_tool
 endef
 
 define ensure_tool_venv
-	@uv run which $(1) >/dev/null 2>&1 || { \
+	@$(UV_GATE) run -- which $(1) >/dev/null 2>&1 || { \
 	  printf "Error: '%s' is required in the virtualenv, but is not installed\n" "$(1)" >&2; \
 	  exit 1; \
 	}
@@ -75,7 +80,7 @@ endif
 
 ifneq ($(strip $(VENV_TOOLS)),)
 .PHONY: $(VENV_TOOLS)
-$(VENV_TOOLS): ## Verify required CLI tools in venv
+$(VENV_TOOLS): prepare ## Verify required CLI tools in venv
 	$(call ensure_tool_venv,$@)
 endif
 
@@ -99,8 +104,7 @@ INTERROGATE_TARGETS ?= polythene scripts tests
 # Level 2 prints a MISSED row per undocumented definition, which the
 # `interrogate` target fails on: the rounded percentage alone passes a lone gap.
 INTERROGATE_FLAGS ?= -vv --fail-under 100
-INTERROGATE = $(UV) tool run \
-	--from 'interrogate==$(INTERROGATE_VERSION)' interrogate
+INTERROGATE = $(UV_GATE) tool --from 'interrogate==$(INTERROGATE_VERSION)' -- interrogate
 
 # Interrogate rounds its percentage to one decimal, so `--fail-under 100` alone
 # passes a lone gap in a large repository; fail on any MISSED row as well.
@@ -136,7 +140,7 @@ nixie: $(NIXIE) ## Validate Mermaid diagrams
 	nixie --no-sandbox
 
 test: build uv pytest test-workflow-contracts ## Run tests
-	uv run pytest -v
+	$(UV_GATE) run -- pytest -v
 
 YAMLLINT ?= yamllint
 ACTIONLINT ?= actionlint
